@@ -315,11 +315,14 @@ def bot_loop() -> None:
 
                 if command in ("/start", "/login"):
                     code = ""
-                    if command == "/login" and len(parts) > 1:
+                    if command == "/login" and len(parts) > 1 and parts[1].isdigit():
                         code = parts[1]
-                    elif command == "/start" and len(parts) > 1:
-                        arg = parts[1]
-                        code = arg[5:] if arg.startswith("login_") else arg
+                    elif (
+                        command == "/start"
+                        and len(parts) > 1
+                        and parts[1].startswith("login_")
+                    ):
+                        code = parts[1][6:]
 
                     if code:
                         reply = "Код не найден или истёк. Получи новый в приложении."
