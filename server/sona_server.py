@@ -16,8 +16,10 @@ Then run the frontend with:
 """
 
 import hmac
+import json
 import mimetypes
 import os
+import re
 import re
 import sys
 import threading
@@ -45,61 +47,107 @@ ALLOWED_ORIGINS = [
     ).split(",")
     if origin.strip()
 ]
-CACHE_TTL = 20 * 60
+CACHE_TTL = 60 * 60
+CACHE_FILE = os.environ.get(
+    "SONA_CACHE_FILE",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "resolve-cache.json"),
+)
 CACHE = {}
 CACHE_LOCK = threading.Lock()
+RESOLVE_LOCKS = {}
+RESOLVE_LOCKS_GUARD = threading.Lock()
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 CHUNK = 64 * 1024
 
 
-def resolve(video_id: str) -> str:
+def load_cache() -> None:
+    try:
+        with open(CACHE_FILE, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (FileNotFoundError, ValueError, OSError):
+        return
+    if not isinstance(data, dict):
+        return
     now = time.time()
     with CACHE_LOCK:
-        cached = CACHE.get(video_id)
-        if cached and cached[1] > now:
-            return cached[0]
+        for video_id, entry in data.items():
+            if (
+                isinstance(entry, list)
+                and len(entry) == 2
+                and isinstance(entry[0], str)
+                and isinstance(entry[1], (int, float))
+                and entry[1] > now
+            ):
+                CACHE[video_id] = (entry[0], float(entry[1]))
 
-    options = {
-        "format": "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio/best",
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-        "socket_timeout": 20,
-    }
-    if COOKIES:
-        options["cookiefile"] = COOKIES
-    if COOKIES_FROM_BROWSER:
-        options["cookiesfrombrowser"] = (COOKIES_FROM_BROWSER, None, None, None)
-    with yt_dlp.YoutubeDL(options) as ydl:
-        info = ydl.extract_info(
-            f"https://www.youtube.com/watch?v={video_id}", download=False
-        )
 
-    url = info.get("url")
-    if not url:
-        formats = info.get("formats") or []
-        audio = [
-            fmt
-            for fmt in formats
-            if fmt.get("acodec") != "none"
-            and fmt.get("vcodec") == "none"
-            and fmt.get("url")
-        ]
-        audio.sort(key=lambda fmt: fmt.get("abr") or 0, reverse=True)
-        url = audio[0]["url"] if audio else None
-    if not url:
-        raise RuntimeError("no audio stream found")
+def save_cache() -> None:
+    try:
+        with CACHE_LOCK:
+            data = {key: value for key, value in CACHE.items() if value[1] > time.time()}
+        tmp = f"{CACHE_FILE}.tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        os.replace(tmp, CACHE_FILE)
+        os.chmod(CACHE_FILE, 0o600)
+    except OSError:
+        pass
 
-    with CACHE_LOCK:
-        CACHE[video_id] = (url, now + CACHE_TTL)
-    return url
+
+def resolve(video_id: str) -> str:
+    with RESOLVE_LOCKS_GUARD:
+        lock = RESOLVE_LOCKS.setdefault(video_id, threading.Lock())
+
+    with lock:
+        now = time.time()
+        with CACHE_LOCK:
+            cached = CACHE.get(video_id)
+            if cached and cached[1] > now:
+                return cached[0]
+
+            options = {
+            "format": "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio/best",
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "socket_timeout": 20,
+        }
+        if COOKIES:
+            options["cookiefile"] = COOKIES
+        if COOKIES_FROM_BROWSER:
+            options["cookiesfrombrowser"] = (COOKIES_FROM_BROWSER, None, None, None)
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(
+                f"https://www.youtube.com/watch?v={video_id}", download=False
+            )
+
+        url = info.get("url")
+        if not url:
+            formats = info.get("formats") or []
+            audio = [
+                fmt
+                for fmt in formats
+                if fmt.get("acodec") != "none"
+                and fmt.get("vcodec") == "none"
+                and fmt.get("url")
+            ]
+            audio.sort(key=lambda fmt: fmt.get("abr") or 0, reverse=True)
+            url = audio[0]["url"] if audio else None
+        if not url:
+            raise RuntimeError("no audio stream found")
+
+        with CACHE_LOCK:
+            CACHE[video_id] = (url, now + CACHE_TTL)
+        save_cache()
+        return url
 
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):  # keep the console readable
-        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+        message = re.sub(r"token=[^&\s]+", "token=***", fmt % args)
+        sys.stderr.write("%s - %s\n" % (self.address_string(), message))
 
     def _cors(self):
         origin = self.headers.get("Origin")
@@ -166,6 +214,29 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
 
         if parsed.path == "/health":
+            body = b'{"ok":true}'
+            self.send_response(200)
+            self._cors()
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if parsed.path.startswith("/warm/"):
+            video_id = parsed.path.split("/", 2)[2]
+            token = (urllib.parse.parse_qs(parsed.query).get("token") or [""])[0]
+            if not hmac.compare_digest(token, TOKEN):
+                self.send_error(403, "bad token")
+                return
+            if not VIDEO_ID_RE.match(video_id):
+                self.send_error(400, "bad video id")
+                return
+            try:
+                resolve(video_id)
+            except Exception as exc:  # noqa: BLE001
+                self.send_error(502, f"yt-dlp failed: {exc}")
+                return
             body = b'{"ok":true}'
             self.send_response(200)
             self._cors()
@@ -243,6 +314,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    load_cache()
     if TOKEN == "sona-local":
         print("WARNING: using the default token 'sona-local'. Set SONA_TOKEN.")
     print(f"Sona yt-dlp bridge: http://{HOST}:{PORT}")

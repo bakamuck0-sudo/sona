@@ -24,3 +24,19 @@ export function ytdlpStreamUrl(videoId: string): string {
   const params = new URLSearchParams({ token })
   return `${api}/stream/${encodeURIComponent(videoId)}?${params.toString()}`
 }
+
+const warmed = new Set<string>()
+
+/** Ask the bridge to resolve a video in advance (fills its URL cache). */
+export function warmTrack(videoId: string): void {
+  if (!ytdlpEnabled || warmed.has(videoId)) return
+  warmed.add(videoId)
+  const params = new URLSearchParams({ token })
+  void fetch(`${api}/warm/${encodeURIComponent(videoId)}?${params.toString()}`)
+    .then((response) => {
+      if (!response.ok) warmed.delete(videoId)
+    })
+    .catch(() => {
+      warmed.delete(videoId)
+    })
+}

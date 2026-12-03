@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion, type PanInfo } from 'framer-motion'
-import { Check, Pause, Play, Share2, SkipBack, SkipForward } from 'lucide-react'
+import { Check, Loader2, Pause, Play, Share2, SkipBack, SkipForward } from 'lucide-react'
 import { haptic } from '../lib/telegram'
 import { usePlayer } from '../state/PlayerContext'
 import { useLibrary } from '../state/LibraryContext'
@@ -23,6 +23,7 @@ export function PlayerScreen() {
     progress,
     palette,
     audioError,
+    isBuffering,
     toggle,
     next,
     prev,
@@ -270,7 +271,7 @@ export function PlayerScreen() {
 
             <motion.button
               type="button"
-              aria-label={isPlaying ? 'Пауза' : 'Воспроизвести'}
+              aria-label={isBuffering && isPlaying ? 'Загрузка трека' : isPlaying ? 'Пауза' : 'Воспроизвести'}
               onClick={() => {
                 haptic.impact('medium')
                 toggle()
@@ -283,14 +284,16 @@ export function PlayerScreen() {
             >
               <AnimatePresence initial={false} mode="wait">
                 <motion.span
-                  key={isPlaying ? 'pause' : 'play'}
+                  key={isBuffering && isPlaying ? 'loading' : isPlaying ? 'pause' : 'play'}
                   initial={{ opacity: 0, scale: 0.6 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.6 }}
                   transition={{ duration: 0.13 }}
                   className="flex items-center justify-center"
                 >
-                  {isPlaying ? (
+                  {isBuffering && isPlaying ? (
+                    <Loader2 className="h-[26px] w-[26px] animate-spin" />
+                  ) : isPlaying ? (
                     <Pause className="h-[26px] w-[26px]" fill="currentColor" strokeWidth={0} />
                   ) : (
                     <Play

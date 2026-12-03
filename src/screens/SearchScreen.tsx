@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AudioLines, RefreshCw, Search, X } from 'lucide-react'
+import { warmTrack } from '../lib/ytdlp'
 import { haptic } from '../lib/telegram'
 import { useAudiusSearch } from '../hooks/useAudiusSearch'
 import { useYouTubeSearch } from '../hooks/useYouTubeSearch'
@@ -46,6 +47,15 @@ export function SearchScreen({ onOpenPlayer }: SearchScreenProps) {
   const counter = `${results.length} ${plural(results.length, ['трек', 'трека', 'треков'])}`
 
   const skeletons = useMemo(() => Array.from({ length: 6 }, (_, index) => index), [])
+
+  // Warm the first result so the first tap starts almost instantly.
+  useEffect(() => {
+    if (!isYouTube || results.length === 0) return
+    const first = results[0]
+    if (!first.videoId) return
+    const timer = window.setTimeout(() => warmTrack(first.videoId!), 1200)
+    return () => window.clearTimeout(timer)
+  }, [isYouTube, results])
 
   const handleSelect = (trackId: string) => {
     const track = results.find((item) => item.id === trackId)

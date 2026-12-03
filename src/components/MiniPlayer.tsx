@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Pause, Play } from 'lucide-react'
+import { Loader2, Pause, Play } from 'lucide-react'
 import { haptic } from '../lib/telegram'
 import { usePlayer } from '../state/PlayerContext'
 import { Cover } from './Cover'
@@ -11,7 +11,7 @@ interface MiniPlayerProps {
 }
 
 export function MiniPlayer({ onOpen }: MiniPlayerProps) {
-  const { current, isPlaying, progress, palette, toggle } = usePlayer()
+  const { current, isPlaying, isBuffering, progress, palette, toggle } = usePlayer()
   const accent = accentOf(palette)
 
   return (
@@ -46,14 +46,16 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
 
         <button
           type="button"
-          aria-label={isPlaying ? 'Пауза' : 'Воспроизвести'}
+          aria-label={isBuffering && isPlaying ? 'Загрузка трека' : isPlaying ? 'Пауза' : 'Воспроизвести'}
           onClick={() => {
             haptic.tap()
             toggle()
           }}
           className="press absolute right-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/[0.1] text-white hover:bg-white/[0.16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
         >
-          {isPlaying ? (
+          {isBuffering && isPlaying ? (
+            <Loader2 className="h-[17px] w-[17px] animate-spin" />
+          ) : isPlaying ? (
             <Pause className="h-[17px] w-[17px]" fill="currentColor" strokeWidth={0} />
           ) : (
             <Play className="ml-[1px] h-[17px] w-[17px]" fill="currentColor" strokeWidth={0} />

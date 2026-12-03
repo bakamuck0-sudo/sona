@@ -12,7 +12,7 @@ import { tracks } from '../data/tracks'
 import { audiusStreamUrl } from '../lib/audius'
 import { clamp } from '../lib/format'
 import { extractPalette, type Palette } from '../lib/palette'
-import { ytdlpEnabled, ytdlpStreamUrl } from '../lib/ytdlp'
+import { warmTrack, ytdlpEnabled, ytdlpStreamUrl } from '../lib/ytdlp'
 import type { Track } from '../types'
 
 export interface YouTubeControls {
@@ -42,6 +42,8 @@ interface PlayerApi {
   /** Accent colors derived from the current cover. */
   palette: Palette
   audioError: string | null
+  /** The audio stream is resolving/buffering. */
+  isBuffering: boolean
   play: (track: Track, queue?: Track[]) => void
   toggle: () => void
   next: () => void
@@ -66,6 +68,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [position, setPosition] = useState(0)
   const [liveDuration, setLiveDuration] = useState(0)
   const [audioError, setAudioError] = useState<string | null>(null)
+  const [isBuffering, setIsBuffering] = useState(false)
   const [palette, setPalette] = useState<Palette>(tracks[0]?.palette ?? FALLBACK_PALETTE)
 
   const positionRef = useRef(0)
@@ -126,8 +129,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         } catch {
           /* metadata is not loaded yet */
         }
-        void audio.play().catch(() => setIsPlaying(false))
+        setIsBuffering(true)
+        void audio.play().catch(() => {
+          setIsPlaying(false)
+          setIsBuffering(false)
+        })
       } else {
+        setIsBuffering(false)
         audio.pause()
         audio.removeAttribute('src')
         audio.load()
@@ -286,11 +294,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const onPlay = () => {
       if (!audioActiveRef.current) return
       setAudioError(null)
+      setIsBuffering(false)
       setIsPlaying(true)
       setHasStarted(true)
     }
+
+    const onBuffering = () => {
+      if (audioActiveRef.current) setIsBuffering(true)
+    }
+
+    const onCanPlay = () => {
+      if (audioActiveRef.current) setIsBuffering(false)
+    }
     const onPause = () => {
-      if (audioActiveRef.current) setIsPlaying(false)
+      if (!audioActiveRef.current) return
+      setIsBuffering(false)
+      setIsPlaying(false)
     }
     const onEnded = () => {
       if (audioActiveRef.current) nextRef.current()
@@ -298,11 +317,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const onError = () => {
       if (!audioActiveRef.current) return
       setAudioError('Не удалось воспроизвести этот трек')
+      setIsBuffering(false)
       setIsPlaying(false)
     }
 
     audio.addEventListener('timeupdate', onTime)
     audio.addEventListener('seeked', onSeeked)
+    audio.addEventListener('loadstart', onBuffering)
+    audio.addEventListener('waiting', onBuffering)
+    audio.addEventListener('canplay', onCanPlay)
     audio.addEventListener('loadedmetadata', onMetadata)
     audio.addEventListener('durationchange', onMetadata)
     audio.addEventListener('play', onPlay)
@@ -318,6 +341,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audio.load()
       audio.removeEventListener('timeupdate', onTime)
       audio.removeEventListener('seeked', onSeeked)
+      audio.removeEventListener('loadstart', onBuffering)
+      audio.removeEventListener('waiting', onBuffering)
+      audio.removeEventListener('canplay', onCanPlay)
       audio.removeEventListener('loadedmetadata', onMetadata)
       audio.removeEventListener('durationchange', onMetadata)
       audio.removeEventListener('play', onPlay)
@@ -346,6 +372,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (isLive || isAudius || isProxy || !isPlaying || duration <= 0) return
     if (position >= duration - 0.1) next()
   }, [position, duration, isPlaying, isLive, isAudius, isProxy, next])
+
+  // Resolve the next track while the current one plays, so skipping is fast.
+  useEffect(() => {
+    if (!ytdlpEnabled || !isPlaying || !current.videoId) return
+    const index = queue.findIndex((track) => track.id === current.id)
+    if (index === -1) return
+    const nextTrack = queue[index + 1] ?? (queue.length > 1 ? queue[0] : undefined)
+    if (!nextTrack?.videoId || nextTrack.id === current.id) return
+    const timer = window.setTimeout(() => warmTrack(nextTrack.videoId!), 2500)
+    return () => window.clearTimeout(timer)
+  }, [current.id, current.videoId, isPlaying, queue])
 
   // Ask iOS to treat this as media playback (ignores the silent switch where supported).
   useEffect(() => {
@@ -430,6 +467,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       progress,
       palette,
       audioError,
+      isBuffering,
       play,
       toggle,
       next,
@@ -454,6 +492,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       progress,
       palette,
       audioError,
+      isBuffering,
       play,
       toggle,
       next,
