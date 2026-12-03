@@ -6,10 +6,19 @@
  * personal/local mode. The public build has no API set and keeps the official
  * player.
  */
-const api = (import.meta.env.VITE_YTDLP_API ?? '').trim().replace(/\/+$/, '')
+const configured = (import.meta.env.VITE_YTDLP_API ?? '').trim()
 const token = (import.meta.env.VITE_YTDLP_TOKEN ?? '').trim()
 
-export const ytdlpEnabled = api.length > 0
+// "origin" means the app and the bridge share a host (the phone tunnel), so
+// stream URLs are built from the current page origin at runtime.
+const api =
+  configured === 'origin'
+    ? typeof window !== 'undefined'
+      ? window.location.origin
+      : ''
+    : configured.replace(/\/+$/, '')
+
+export const ytdlpEnabled = configured.length > 0
 
 export function ytdlpStreamUrl(videoId: string): string {
   const params = new URLSearchParams({ token })

@@ -16,6 +16,7 @@ Then run the frontend with:
 """
 
 import hmac
+import mimetypes
 import os
 import re
 import sys
@@ -34,6 +35,7 @@ except ImportError:
 TOKEN = os.environ.get("SONA_TOKEN", "sona-local")
 COOKIES = os.environ.get("SONA_COOKIES", "").strip()
 COOKIES_FROM_BROWSER = os.environ.get("SONA_COOKIES_FROM_BROWSER", "").strip()
+STATIC_DIR = os.environ.get("SONA_STATIC_DIR", "").strip()
 HOST = os.environ.get("SONA_HOST", "127.0.0.1")
 PORT = int(os.environ.get("SONA_PORT", "8787"))
 ALLOWED_ORIGINS = [
@@ -132,6 +134,34 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def _serve_static(self, path: str):
+        root = os.path.realpath(STATIC_DIR)
+        rel = urllib.parse.unquote(path).lstrip("/") or "index.html"
+        full = os.path.realpath(os.path.join(root, rel))
+        if full != root and not full.startswith(root + os.sep):
+            self.send_error(403)
+            return
+        if not os.path.isfile(full):
+            full = os.path.join(root, "index.html")
+            if not os.path.isfile(full):
+                self.send_error(404)
+                return
+
+        ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+        with open(full, "rb") as handle:
+            body = handle.read()
+
+        self.send_response(200)
+        self._cors()
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        if "/assets/" in path:
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+        else:
+            self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
 
@@ -146,7 +176,10 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if not parsed.path.startswith("/stream/"):
-            self.send_error(404)
+            if STATIC_DIR:
+                self._serve_static(parsed.path)
+            else:
+                self.send_error(404)
             return
 
         video_id = parsed.path.split("/", 2)[2]
@@ -213,6 +246,8 @@ if __name__ == "__main__":
     if TOKEN == "sona-local":
         print("WARNING: using the default token 'sona-local'. Set SONA_TOKEN.")
     print(f"Sona yt-dlp bridge: http://{HOST}:{PORT}")
+    if STATIC_DIR:
+        print(f"Static app: {STATIC_DIR}")
     if COOKIES or COOKIES_FROM_BROWSER:
         print("Cookies: configured (helps with YouTube sign-in checks)")
     else:

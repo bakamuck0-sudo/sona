@@ -111,6 +111,20 @@ npm run dev
 - Публичная сборка (`npm run build` без переменных) использует официальный IFrame
   с рекламой — так и задумано.
 
+### Same-origin на своём сервере (телефон/VPS)
+
+Если приложение и мост живут на одном хосте (например, телефон + Cloudflare Tunnel),
+собери фронт с `origin` и отдай `dist` тем же сервером:
+
+```bash
+VITE_YTDLP_API=origin VITE_YTDLP_TOKEN=my-secret npm run build
+SONA_STATIC_DIR=/path/to/dist SONA_TOKEN=my-secret python3 server/sona_server.py
+```
+
+Тогда `/stream` берётся с текущего origin, CORS не нужен, а приложение и аудио
+открываются по одному HTTPS-адресу. Такой билд не деплоить на GitHub Pages:
+там остаётся официальная версия.
+
 ## Экраны
 
 - **Поиск** — стеклянная строка, переключатель YouTube Music / Audius, живые
