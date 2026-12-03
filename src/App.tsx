@@ -47,7 +47,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative flex h-[100dvh] w-full select-none flex-col overflow-hidden bg-[#050506] text-white">
+      <div className="fixed inset-0 flex select-none flex-col overflow-hidden bg-[#050506] text-white">
         <AmbientBackground />
 
         <div className="relative z-10 flex min-h-0 flex-1 flex-col">
