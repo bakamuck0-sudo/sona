@@ -60,7 +60,7 @@ def resolve(video_id: str) -> str:
             return cached[0]
 
     options = {
-        "format": "bestaudio/best",
+        "format": "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio/best",
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,

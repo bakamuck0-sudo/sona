@@ -73,6 +73,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const nextRef = useRef<() => void>(() => {})
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const audioActiveRef = useRef(false)
+  const lastTimeRef = useRef(0)
+  const manualSeekRef = useRef(false)
 
   const isProxy = Boolean(current.videoId) && ytdlpEnabled
   const isLive = Boolean(current.videoId) && !isProxy
@@ -90,6 +92,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setPosition(value)
   }, [])
 
+  const markManualSeek = useCallback(() => {
+    manualSeekRef.current = true
+    window.setTimeout(() => {
+      manualSeekRef.current = false
+    }, 1500)
+  }, [])
+
   const applyTrack = useCallback(
     (track: Track) => {
       setCurrent(track)
@@ -104,11 +113,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           ? ytdlpStreamUrl(track.videoId)
           : null
       audioActiveRef.current = Boolean(streamUrl)
+      lastTimeRef.current = 0
 
       const audio = audioRef.current
       if (!audio) return
 
       if (streamUrl) {
+        audio.pause()
         audio.src = streamUrl
         try {
           audio.currentTime = 0
@@ -187,13 +198,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setPositionSafe(0)
       if (isLive) controlsRef.current?.seek(0)
       if (isAudius || isProxy) {
+        markManualSeek()
         const audio = audioRef.current
         if (audio) audio.currentTime = 0
       }
       return
     }
     advance(-1)
-  }, [advance, isLive, isAudius, isProxy, setPositionSafe])
+  }, [advance, isLive, isAudius, isProxy, markManualSeek, setPositionSafe])
 
   const seek = useCallback(
     (seconds: number) => {
@@ -201,11 +213,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setPositionSafe(target)
       if (isLive) controlsRef.current?.seek(target)
       if (isAudius || isProxy) {
+        markManualSeek()
         const audio = audioRef.current
         if (audio && audio.readyState > 0) audio.currentTime = target
       }
     },
-    [duration, isLive, isAudius, isProxy, setPositionSafe],
+    [duration, isLive, isAudius, isProxy, markManualSeek, setPositionSafe],
   )
 
   const registerYouTube = useCallback((controls: YouTubeControls | null) => {
@@ -240,9 +253,31 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const audio = new Audio()
     audio.preload = 'metadata'
+    // iOS closes the audio session when a track ends naturally in the
+    // background. Looping avoids the natural end; the wrap is detected below.
+    audio.loop = true
 
     const onTime = () => {
-      if (audioActiveRef.current) setPositionSafe(audio.currentTime)
+      if (!audioActiveRef.current) return
+      const time = audio.currentTime
+      const total = audio.duration
+      if (
+        !manualSeekRef.current &&
+        total > 0 &&
+        lastTimeRef.current > 3 &&
+        lastTimeRef.current > total - 2 &&
+        time < 1.5
+      ) {
+        lastTimeRef.current = 0
+        nextRef.current()
+        return
+      }
+      lastTimeRef.current = time
+      setPositionSafe(time)
+    }
+
+    const onSeeked = () => {
+      lastTimeRef.current = audio.currentTime
     }
     const onMetadata = () => {
       if (!audioActiveRef.current) return
@@ -267,6 +302,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
 
     audio.addEventListener('timeupdate', onTime)
+    audio.addEventListener('seeked', onSeeked)
     audio.addEventListener('loadedmetadata', onMetadata)
     audio.addEventListener('durationchange', onMetadata)
     audio.addEventListener('play', onPlay)
@@ -281,6 +317,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audio.removeAttribute('src')
       audio.load()
       audio.removeEventListener('timeupdate', onTime)
+      audio.removeEventListener('seeked', onSeeked)
       audio.removeEventListener('loadedmetadata', onMetadata)
       audio.removeEventListener('durationchange', onMetadata)
       audio.removeEventListener('play', onPlay)
@@ -309,6 +346,63 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (isLive || isAudius || isProxy || !isPlaying || duration <= 0) return
     if (position >= duration - 0.1) next()
   }, [position, duration, isPlaying, isLive, isAudius, isProxy, next])
+
+  // Ask iOS to treat this as media playback (ignores the silent switch where supported).
+  useEffect(() => {
+    const session = (navigator as Navigator & { audioSession?: { type?: string } }).audioSession
+    if (!session) return
+    try {
+      session.type = 'playback'
+    } catch {
+      /* older Safari */
+    }
+  }, [])
+
+  // Media Session: lock-screen metadata and controls (iOS/Android).
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return
+    const session = navigator.mediaSession
+
+    if (typeof MediaMetadata !== 'undefined') {
+      const type = current.cover.startsWith('data:image/svg') ? 'image/svg+xml' : 'image/jpeg'
+      session.metadata = new MediaMetadata({
+        title: current.title,
+        artist: current.artist,
+        album: current.album || 'Sona',
+        artwork: current.cover ? [{ src: current.cover, sizes: '512x512', type }] : [],
+      })
+    }
+
+    try {
+      session.setActionHandler('play', () => toggle())
+      session.setActionHandler('pause', () => toggle())
+      session.setActionHandler('previoustrack', () => prev())
+      session.setActionHandler('nexttrack', () => next())
+      session.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') seek(details.seekTime)
+      })
+      // Without this iOS shows ±10s instead of previous/next.
+      session.setActionHandler('seekbackward', null)
+      session.setActionHandler('seekforward', null)
+    } catch {
+      /* some actions are unsupported */
+    }
+
+    session.playbackState = isPlaying ? 'playing' : 'paused'
+  }, [current, isPlaying, toggle, prev, next, seek])
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || duration <= 0) return
+    try {
+      navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate: 1,
+        position: Math.min(Math.max(position, 0), duration),
+      })
+    } catch {
+      /* iOS may reject updates during a seek */
+    }
+  }, [position, duration])
 
   // Derive the ambient palette from the actual cover pixels.
   useEffect(() => {

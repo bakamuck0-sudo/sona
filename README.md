@@ -125,6 +125,28 @@ SONA_STATIC_DIR=/path/to/dist SONA_TOKEN=my-secret python3 server/sona_server.py
 открываются по одному HTTPS-адресу. Такой билд не деплоить на GitHub Pages:
 там остаётся официальная версия.
 
+## iPhone и фоновое прослушивание
+
+Приложение можно поставить как PWA с домашнего экрана:
+
+1. Открой `https://sona.hadgefrog.zip` в **Safari** на iPhone.
+2. «Поделиться» → **На экран «Домой»**.
+3. Запусти Sona с иконки, включи трек и заблокируй экран.
+
+Что для этого сделано: `manifest.json` + PNG-иконки, `display: standalone`,
+Media Session (title/artist, prev/next, seek, обложка), стрим в **m4a/AAC**
+(а не WebM/Opus), `audioSession.type = 'playback'` и loop-обход бага WebKit,
+из-за которого в фоне не запускался следующий трек после естественного конца.
+
+Ограничения: фоновое аудио в iOS PWA не гарантировано и зависит от версии iOS
+(в iOS 26 были регрессии, часть исправлена в 26.2). Если звук останавливается
+на заблокированном экране, нужен нативный плеер: Capacitor + нативный
+audio-plugin или SwiftUI + AVPlayer. Для сборки нужен macOS/Xcode и подпись;
+App Store такое приложение, скорее всего, отклонит, поэтому реалистичны
+TestFlight/сайдлоад (AltStore/SideStore) или платный dev-аккаунт.
+
+Сервер (Android-телефон) должен оставаться онлайн — iPhone стримит с него.
+
 ## Экраны
 
 - **Поиск** — стеклянная строка, переключатель YouTube Music / Audius, живые
