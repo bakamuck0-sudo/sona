@@ -32,7 +32,7 @@ function isTrack(value: unknown): value is Track {
     typeof track.artist === 'string' &&
     typeof track.cover === 'string' &&
     typeof track.duration === 'number' &&
-    (track.source === 'youtube' || track.source === 'soundcloud') &&
+    (track.source === 'youtube' || track.source === 'soundcloud' || track.source === 'audius') &&
     Array.isArray(track.palette)
   )
 }

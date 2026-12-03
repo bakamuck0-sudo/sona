@@ -25,10 +25,16 @@ export function SoundCloudMark({ className }: { className?: string }) {
   )
 }
 
-export function SourceMark({ source, className }: { source: MusicSource; className?: string }) {
-  return source === 'youtube' ? (
-    <YoutubeMark className={cn('h-4 w-4', className)} />
-  ) : (
-    <SoundCloudMark className={cn('h-4 w-4', className)} />
+export function AudiusMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+      <path d="M12 2.6a9.4 9.4 0 1 0 0 18.8 9.4 9.4 0 0 0 0-18.8Zm-3.1 13a1.05 1.05 0 0 1-1.05-1.05v-2.9a1.05 1.05 0 0 1 2.1 0v2.9A1.05 1.05 0 0 1 8.9 15.6Zm3.1 0a1.05 1.05 0 0 1-1.05-1.05V8.1a1.05 1.05 0 0 1 2.1 0v6.45A1.05 1.05 0 0 1 12 15.6Zm3.1 0a1.05 1.05 0 0 1-1.05-1.05v-4.4a1.05 1.05 0 0 1 2.1 0v4.4a1.05 1.05 0 0 1-1.05 1.05Z" />
+    </svg>
   )
+}
+
+export function SourceMark({ source, className }: { source: MusicSource; className?: string }) {
+  if (source === 'youtube') return <YoutubeMark className={cn('h-4 w-4', className)} />
+  if (source === 'audius') return <AudiusMark className={cn('h-4 w-4', className)} />
+  return <SoundCloudMark className={cn('h-4 w-4', className)} />
 }

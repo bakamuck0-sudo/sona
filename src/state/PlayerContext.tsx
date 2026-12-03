@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { tracks } from '../data/tracks'
+import { audiusStreamUrl } from '../lib/audius'
 import { clamp } from '../lib/format'
 import { extractPalette, type Palette } from '../lib/palette'
 import type { Track } from '../types'
@@ -27,6 +28,8 @@ interface PlayerApi {
   hasStarted: boolean
   /** Current track is played by the official YouTube IFrame player. */
   isLive: boolean
+  /** Current track is streamed from Audius through an <audio> element. */
+  isAudius: boolean
   /** Elapsed seconds. */
   position: number
   /** Track length in seconds. */
@@ -35,6 +38,7 @@ interface PlayerApi {
   progress: number
   /** Accent colors derived from the current cover. */
   palette: Palette
+  audioError: string | null
   play: (track: Track, queue?: Track[]) => void
   toggle: () => void
   next: () => void
@@ -58,14 +62,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [hasStarted, setHasStarted] = useState(false)
   const [position, setPosition] = useState(0)
   const [liveDuration, setLiveDuration] = useState(0)
+  const [audioError, setAudioError] = useState<string | null>(null)
   const [palette, setPalette] = useState<Palette>(tracks[0]?.palette ?? FALLBACK_PALETTE)
 
   const positionRef = useRef(0)
   const controlsRef = useRef<YouTubeControls | null>(null)
   const nextRef = useRef<() => void>(() => {})
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const audiusActiveRef = useRef(false)
 
   const isLive = Boolean(current.videoId)
-  const duration = isLive ? (liveDuration > 0 ? liveDuration : current.duration) : current.duration
+  const isAudius = Boolean(current.audiusId)
+  const duration =
+    isLive || isAudius ? (liveDuration > 0 ? liveDuration : current.duration) : current.duration
   const progress = duration > 0 ? clamp(position / duration, 0, 1) : 0
 
   const setPositionSafe = useCallback((value: number) => {
@@ -73,28 +82,74 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setPosition(value)
   }, [])
 
-  const play = useCallback(
-    (track: Track, list?: Track[]) => {
-      setQueue(list && list.length > 0 ? list : tracks)
+  const applyTrack = useCallback(
+    (track: Track) => {
       setCurrent(track)
       setPositionSafe(0)
       setLiveDuration(0)
+      setAudioError(null)
       setIsPlaying(true)
       setHasStarted(true)
+      audiusActiveRef.current = Boolean(track.audiusId)
+
+      const audio = audioRef.current
+      if (!audio) return
+
+      if (track.audiusId) {
+        audio.src = audiusStreamUrl(track.audiusId)
+        try {
+          audio.currentTime = 0
+        } catch {
+          /* metadata is not loaded yet */
+        }
+        void audio.play().catch(() => setIsPlaying(false))
+      } else {
+        audio.pause()
+        audio.removeAttribute('src')
+        audio.load()
+      }
     },
     [setPositionSafe],
   )
 
+  const play = useCallback(
+    (track: Track, list?: Track[]) => {
+      setQueue(list && list.length > 0 ? list : tracks)
+      applyTrack(track)
+    },
+    [applyTrack],
+  )
+
   const toggle = useCallback(() => {
     setHasStarted(true)
+
     if (isLive) {
       // Call the player synchronously inside the tap so mobile WebViews treat
       // it as a user gesture instead of blocking autoplay.
       if (isPlaying) controlsRef.current?.pause()
       else controlsRef.current?.play()
+      setIsPlaying((value) => !value)
+      return
     }
+
+    if (isAudius) {
+      const audio = audioRef.current
+      if (!audio) return
+      if (isPlaying) {
+        audio.pause()
+        setIsPlaying(false)
+      } else {
+        if (!audio.src && current.audiusId) audio.src = audiusStreamUrl(current.audiusId)
+        void audio
+          .play()
+          .then(() => setIsPlaying(true))
+          .catch(() => setIsPlaying(false))
+      }
+      return
+    }
+
     setIsPlaying((value) => !value)
-  }, [isLive, isPlaying])
+  }, [isLive, isAudius, isPlaying, current.audiusId])
 
   const advance = useCallback(
     (direction: 1 | -1) => {
@@ -103,13 +158,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const nextIndex = index === -1 ? 0 : (index + direction + list.length) % list.length
       const nextTrack = list[nextIndex]
       if (!nextTrack) return
-      setCurrent(nextTrack)
-      setPositionSafe(0)
-      setLiveDuration(0)
-      setIsPlaying(true)
-      setHasStarted(true)
+      applyTrack(nextTrack)
     },
-    [queue, current.id, setPositionSafe],
+    [queue, current.id, applyTrack],
   )
 
   const next = useCallback(() => advance(1), [advance])
@@ -119,18 +170,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (positionRef.current > 3) {
       setPositionSafe(0)
       if (isLive) controlsRef.current?.seek(0)
+      if (isAudius) {
+        const audio = audioRef.current
+        if (audio) audio.currentTime = 0
+      }
       return
     }
     advance(-1)
-  }, [advance, isLive, setPositionSafe])
+  }, [advance, isLive, isAudius, setPositionSafe])
 
   const seek = useCallback(
     (seconds: number) => {
       const target = clamp(seconds, 0, duration)
       setPositionSafe(target)
       if (isLive) controlsRef.current?.seek(target)
+      if (isAudius) {
+        const audio = audioRef.current
+        if (audio && audio.readyState > 0) audio.currentTime = target
+      }
     },
-    [duration, isLive, setPositionSafe],
+    [duration, isLive, isAudius, setPositionSafe],
   )
 
   const registerYouTube = useCallback((controls: YouTubeControls | null) => {
@@ -161,9 +220,62 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     nextRef.current = next
   }, [next])
 
+  // One shared <audio> element for Audius streams.
+  useEffect(() => {
+    const audio = new Audio()
+    audio.preload = 'metadata'
+
+    const onTime = () => {
+      if (audiusActiveRef.current) setPositionSafe(audio.currentTime)
+    }
+    const onMetadata = () => {
+      if (!audiusActiveRef.current) return
+      if (Number.isFinite(audio.duration) && audio.duration > 0) setLiveDuration(audio.duration)
+    }
+    const onPlay = () => {
+      if (!audiusActiveRef.current) return
+      setIsPlaying(true)
+      setHasStarted(true)
+    }
+    const onPause = () => {
+      if (audiusActiveRef.current) setIsPlaying(false)
+    }
+    const onEnded = () => {
+      if (audiusActiveRef.current) nextRef.current()
+    }
+    const onError = () => {
+      if (!audiusActiveRef.current) return
+      setAudioError('Не удалось воспроизвести этот трек')
+      setIsPlaying(false)
+    }
+
+    audio.addEventListener('timeupdate', onTime)
+    audio.addEventListener('loadedmetadata', onMetadata)
+    audio.addEventListener('durationchange', onMetadata)
+    audio.addEventListener('play', onPlay)
+    audio.addEventListener('pause', onPause)
+    audio.addEventListener('ended', onEnded)
+    audio.addEventListener('error', onError)
+    audioRef.current = audio
+
+    return () => {
+      audio.pause()
+      audio.removeAttribute('src')
+      audio.load()
+      audio.removeEventListener('timeupdate', onTime)
+      audio.removeEventListener('loadedmetadata', onMetadata)
+      audio.removeEventListener('durationchange', onMetadata)
+      audio.removeEventListener('play', onPlay)
+      audio.removeEventListener('pause', onPause)
+      audio.removeEventListener('ended', onEnded)
+      audio.removeEventListener('error', onError)
+      audioRef.current = null
+    }
+  }, [setPositionSafe])
+
   // Simulated playback clock for bundled demo tracks.
   useEffect(() => {
-    if (!isPlaying || isLive) return
+    if (!isPlaying || isLive || isAudius) return
     let last = performance.now()
     const id = window.setInterval(() => {
       const now = performance.now()
@@ -172,13 +284,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setPositionSafe(Math.min(positionRef.current + delta, duration))
     }, 200)
     return () => window.clearInterval(id)
-  }, [isPlaying, isLive, duration, setPositionSafe])
+  }, [isPlaying, isLive, isAudius, duration, setPositionSafe])
 
-  // Demo tracks auto-advance on end; live tracks are advanced by the player event.
+  // Demo tracks auto-advance on end; live engines report their own end event.
   useEffect(() => {
-    if (isLive || !isPlaying || duration <= 0) return
+    if (isLive || isAudius || !isPlaying || duration <= 0) return
     if (position >= duration - 0.1) next()
-  }, [position, duration, isPlaying, isLive, next])
+  }, [position, duration, isPlaying, isLive, isAudius, next])
 
   // Derive the ambient palette from the actual cover pixels.
   useEffect(() => {
@@ -199,10 +311,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       isPlaying,
       hasStarted,
       isLive,
+      isAudius,
       position,
       duration,
       progress,
       palette,
+      audioError,
       play,
       toggle,
       next,
@@ -220,10 +334,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       isPlaying,
       hasStarted,
       isLive,
+      isAudius,
       position,
       duration,
       progress,
       palette,
+      audioError,
       play,
       toggle,
       next,

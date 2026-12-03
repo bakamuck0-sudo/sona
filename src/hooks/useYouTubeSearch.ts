@@ -9,7 +9,7 @@ interface YouTubeSearchState {
 }
 
 /** Debounced live search over YouTube (via public Piped instances). */
-export function useYouTubeSearch(query: string) {
+export function useYouTubeSearch(query: string, enabled = true) {
   const [state, setState] = useState<YouTubeSearchState>({
     results: [],
     loading: false,
@@ -18,6 +18,7 @@ export function useYouTubeSearch(query: string) {
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    if (!enabled) return
     const trimmed = query.trim()
     if (trimmed.length < 2) {
       setState({ results: [], loading: false, error: null })
@@ -47,7 +48,7 @@ export function useYouTubeSearch(query: string) {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [query, attempt])
+  }, [query, enabled, attempt])
 
   const retry = useCallback(() => setAttempt((value) => value + 1), [])
 

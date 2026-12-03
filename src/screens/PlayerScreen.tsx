@@ -21,6 +21,7 @@ export function PlayerScreen() {
     duration,
     progress,
     palette,
+    audioError,
     toggle,
     next,
     prev,
@@ -218,6 +219,9 @@ export function PlayerScreen() {
                   </span>
                 )}
               </div>
+              {audioError && (
+                <p className="mt-2 text-[11px] leading-snug text-rose-300/80">{audioError}</p>
+              )}
             </div>
             <LikeButton
               liked={liked}

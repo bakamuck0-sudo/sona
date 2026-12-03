@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AudioLines, RefreshCw, Search, X } from 'lucide-react'
 import { haptic } from '../lib/telegram'
-import { useTrackSearch } from '../hooks/useTrackSearch'
+import { useAudiusSearch } from '../hooks/useAudiusSearch'
 import { useYouTubeSearch } from '../hooks/useYouTubeSearch'
 import { usePlayer } from '../state/PlayerContext'
 import type { MusicSource } from '../types'
@@ -21,12 +21,15 @@ export function SearchScreen({ onOpenPlayer }: SearchScreenProps) {
   const [source, setSource] = useState<MusicSource>('youtube')
 
   const isYouTube = source === 'youtube'
-  const mockSearch = useTrackSearch(query, source)
-  const youtubeSearch = useYouTubeSearch(query)
+  const isAudius = source === 'audius'
 
-  const results = isYouTube ? youtubeSearch.results : mockSearch.results
-  const loading = isYouTube ? youtubeSearch.loading : mockSearch.loading
-  const error = isYouTube ? youtubeSearch.error : null
+  const youtube = useYouTubeSearch(query, isYouTube)
+  const audius = useAudiusSearch(query, isAudius)
+
+  const results = isYouTube ? youtube.results : audius.results
+  const loading = isYouTube ? youtube.loading : audius.loading
+  const error = isYouTube ? youtube.error : audius.error
+  const retry = isYouTube ? youtube.retry : audius.retry
 
   const { current, isPlaying, hasStarted, play, palette } = usePlayer()
 
@@ -35,10 +38,10 @@ export function SearchScreen({ onOpenPlayer }: SearchScreenProps) {
   const ready = trimmed.length >= 2
   const heading = error
     ? 'Не получилось'
-    : !trimmed
+    : !ready
       ? isYouTube
         ? 'С чего начать'
-        : 'Популярное сейчас'
+        : 'Популярное на Audius'
       : 'Результаты'
   const counter = `${results.length} ${plural(results.length, ['трек', 'трека', 'треков'])}`
 
@@ -81,7 +84,7 @@ export function SearchScreen({ onOpenPlayer }: SearchScreenProps) {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             aria-label="Поиск музыки"
-            placeholder={isYouTube ? 'Что включим? Трек или артист' : 'Трек, артист или альбом'}
+            placeholder={isYouTube ? 'Что включим? Трек или артист' : 'Трек, артист или жанр'}
             inputMode="search"
             enterKeyHint="search"
             autoComplete="off"
@@ -113,7 +116,7 @@ export function SearchScreen({ onOpenPlayer }: SearchScreenProps) {
         <p className="mt-2 px-1 text-[10.5px] leading-relaxed text-white/30">
           {isYouTube
             ? 'Живой поиск по YouTube · воспроизведение через официальный плеер'
-            : 'Демо-треки · API SoundCloud требует Artist Pro'}
+            : 'Открытый каталог Audius · полные треки, без ключей'}
         </p>
 
         <div className="mb-2 mt-5 flex items-baseline justify-between px-1">
@@ -135,13 +138,15 @@ export function SearchScreen({ onOpenPlayer }: SearchScreenProps) {
             </div>
             <p className="mt-4 text-[14px] font-medium text-white/90">{error}</p>
             <p className="mt-2 max-w-[260px] text-[12px] leading-relaxed text-white/40">
-              Поиск идёт через публичные Piped-инстансы — они иногда перегружены.
+              {isYouTube
+                ? 'Поиск идёт через публичные Piped-инстансы — они иногда перегружены.'
+                : 'Открытый API Audius иногда отвечает медленно. Попробуй ещё раз.'}
             </p>
             <button
               type="button"
               onClick={() => {
                 haptic.tap()
-                youtubeSearch.retry()
+                retry()
               }}
               className="press mt-4 flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.08] px-4 py-2 text-[12.5px] font-medium text-white/80 hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/35"
             >

@@ -4,7 +4,7 @@ import { cn } from '../lib/format'
 import { haptic } from '../lib/telegram'
 import { SourceMark } from './BrandIcon'
 
-const OPTIONS: MusicSource[] = ['youtube', 'soundcloud']
+const OPTIONS: MusicSource[] = ['youtube', 'audius']
 
 interface SourceSwitchProps {
   value: MusicSource
