@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { usePlayer } from '../state/PlayerContext'
 import { withAlpha } from './utils'
 
@@ -8,6 +9,15 @@ import { withAlpha } from './utils'
 export function AmbientBackground() {
   const { palette } = usePlayer()
   const transition = 'background-color 1100ms linear'
+
+  // Expose the palette to the page chrome (html/body) so the iOS safe-area
+  // strip below the dock blends with the ambient background.
+  useEffect(() => {
+    const root = document.documentElement
+    root.style.setProperty('--palette-0', palette[0])
+    root.style.setProperty('--palette-1', palette[1])
+    root.style.setProperty('--palette-2', palette[2])
+  }, [palette])
 
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -28,6 +38,12 @@ export function AmbientBackground() {
 
       <div className="absolute inset-0 bg-[radial-gradient(130%_70%_at_50%_-12%,rgba(255,255,255,0.07),transparent_58%)]" />
       <div className="absolute inset-0 bg-[radial-gradient(120%_120%_at_50%_50%,transparent_34%,rgba(5,5,6,0.72)_100%)]" />
+      <div
+        className="absolute inset-x-0 bottom-0 h-[42vh]"
+        style={{
+          background: `linear-gradient(to top, ${withAlpha(palette[0], 0.3)}, ${withAlpha(palette[1], 0.1)} 45%, transparent)`,
+        }}
+      />
       <div className="noise absolute inset-0" />
     </div>
   )

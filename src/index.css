@@ -28,13 +28,17 @@
   html {
     color-scheme: dark;
     background-color: #050506;
+    /* Fallback for the iOS standalone safe-area strip below the dock. */
+    background-image:
+      linear-gradient(rgba(5, 5, 6, 0.5), rgba(5, 5, 6, 0.5)),
+      linear-gradient(to top, var(--palette-0, #050506), var(--palette-2, #050506));
     -webkit-text-size-adjust: 100%;
   }
 
   body {
     margin: 0;
     overflow: hidden;
-    background-color: #050506;
+    background: transparent;
     color: #fff;
     font-family: var(--font-sans);
     font-synthesis: none;
