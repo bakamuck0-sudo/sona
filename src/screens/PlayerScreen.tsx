@@ -17,6 +17,7 @@ export function PlayerScreen() {
     current,
     isPlaying,
     isLive,
+    isProxy,
     position,
     duration,
     progress,
@@ -220,7 +221,23 @@ export function PlayerScreen() {
                 )}
               </div>
               {audioError && (
-                <p className="mt-2 text-[11px] leading-snug text-rose-300/80">{audioError}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <p className="text-[11px] leading-snug text-rose-300/80">
+                    {isProxy
+                      ? 'Локальный yt-dlp не отдал аудио. Проверь сервер и cookies.'
+                      : audioError}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic.tap()
+                      next()
+                    }}
+                    className="rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1 text-[10.5px] font-medium text-white/65"
+                  >
+                    Пропустить
+                  </button>
+                </div>
               )}
             </div>
             <LikeButton

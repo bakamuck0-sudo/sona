@@ -81,6 +81,36 @@ cd dist && git add -A && git commit -m "Deploy" && git push origin gh-pages
 объединять SoundCloud с YouTube в одном плеере. Встроенные демо-треки остались
 только для старых записей в медиатеке; в переключателе источников их нет.
 
+## Локальный режим без рекламы (yt-dlp)
+
+Для **личного** запуска можно играть YouTube-аудио через локальный мост
+`server/sona_server.py`: yt-dlp резолвит поток, сервер проксирует его с поддержкой
+HTTP Range (перемотка), реклама и видео не участвуют. Это не часть публичного
+деплоя: GitHub Pages собирается без переменных ниже и остаётся на официальном плеере.
+
+```bash
+# 1. Мост (нужен Python 3 и yt-dlp: pip install yt-dlp)
+SONA_TOKEN=my-secret python3 server/sona_server.py
+# если YouTube просит войти — используй cookies браузера:
+SONA_TOKEN=my-secret SONA_COOKIES_FROM_BROWSER=firefox python3 server/sona_server.py
+# или файл cookies.txt:
+SONA_TOKEN=my-secret SONA_COOKIES=/path/to/cookies.txt python3 server/sona_server.py
+
+# 2. Фронтенд с включённым мостом
+VITE_YTDLP_API=http://127.0.0.1:8787 \
+VITE_YTDLP_TOKEN=my-secret \
+npm run dev
+```
+
+- Приложение покажет обложку вместо видео и будет играть аудио без рекламы.
+- Для телефона/Telegram `127.0.0.1` — это сам телефон: мост должен быть доступен
+  по HTTPS (VPS или туннель) и защищён токеном. Не выкладывай сборку с
+  `VITE_YTDLP_*` на публичный URL.
+- yt-dlp ломается при изменениях YouTube, часть видео требует cookies, а сама схема
+  нарушает ToS YouTube. Это режим для себя, не для публичного сервиса.
+- Публичная сборка (`npm run build` без переменных) использует официальный IFrame
+  с рекламой — так и задумано.
+
 ## Экраны
 
 - **Поиск** — стеклянная строка, переключатель YouTube Music / Audius, живые
