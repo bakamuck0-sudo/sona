@@ -1,16 +1,12 @@
 /**
- * Optional local audio bridge (server/sona_server.py).
+ * Optional local bridge (server/sona_server.py).
  *
- * When VITE_YTDLP_API is set at build/dev time, YouTube tracks are played as
- * audio through the bridge instead of the IFrame player — no ads, but it is a
- * personal/local mode. The public build has no API set and keeps the official
- * player.
+ * When VITE_YTDLP_API is set, the app talks to the phone bridge. "origin"
+ * means the bridge and the PWA share a host, so URLs use the page origin.
+ * Access is session-based: the token is issued by the Telegram bot login.
  */
 const configured = (import.meta.env.VITE_YTDLP_API ?? '').trim()
-const token = (import.meta.env.VITE_YTDLP_TOKEN ?? '').trim()
 
-// "origin" means the app and the bridge share a host (the phone tunnel), so
-// stream URLs are built from the current page origin at runtime.
 const api =
   configured === 'origin'
     ? typeof window !== 'undefined'
@@ -20,8 +16,18 @@ const api =
 
 export const ytdlpEnabled = configured.length > 0
 
+let sessionToken = ''
+
+export function apiBase(): string {
+  return api
+}
+
+export function setSessionToken(token: string): void {
+  sessionToken = token
+}
+
 export function ytdlpStreamUrl(videoId: string): string {
-  const params = new URLSearchParams({ token })
+  const params = new URLSearchParams({ session: sessionToken })
   return `${api}/stream/${encodeURIComponent(videoId)}?${params.toString()}`
 }
 
@@ -29,9 +35,9 @@ const warmed = new Set<string>()
 
 /** Ask the bridge to resolve a video in advance (fills its URL cache). */
 export function warmTrack(videoId: string): void {
-  if (!ytdlpEnabled || warmed.has(videoId)) return
+  if (!ytdlpEnabled || !sessionToken || warmed.has(videoId)) return
   warmed.add(videoId)
-  const params = new URLSearchParams({ token })
+  const params = new URLSearchParams({ session: sessionToken })
   void fetch(`${api}/warm/${encodeURIComponent(videoId)}?${params.toString()}`)
     .then((response) => {
       if (!response.ok) warmed.delete(videoId)
