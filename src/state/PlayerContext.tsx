@@ -234,6 +234,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
     const onPlay = () => {
       if (!audiusActiveRef.current) return
+      setAudioError(null)
       setIsPlaying(true)
       setHasStarted(true)
     }
@@ -259,6 +260,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     audioRef.current = audio
 
     return () => {
+      audiusActiveRef.current = false
       audio.pause()
       audio.removeAttribute('src')
       audio.load()
